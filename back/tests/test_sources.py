@@ -54,6 +54,30 @@ async def test_arxiv_requests_are_spaced(monkeypatch):
     assert times[1] - times[0] >= 0.09
 
 
+async def test_arxiv_backs_off_when_throttled(monkeypatch):
+    monkeypatch.setattr(arxiv, "MIN_INTERVAL", 0)
+    monkeypatch.setattr(arxiv, "BACKOFF", (0.1, 0.1))
+    statuses = [429, 503, 200, 200]
+    times = []
+
+    def handler(request):
+        times.append(arxiv.time.monotonic())
+        return httpx.Response(statuses.pop(0), content=feed(PAPER))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        assert len(await ArxivSource(client).fetch(SUBJECTS["math"])) == 2
+    assert times[2] - times[0] >= 0.19
+
+
+async def test_arxiv_gives_up_after_the_last_backoff(monkeypatch):
+    monkeypatch.setattr(arxiv, "MIN_INTERVAL", 0)
+    monkeypatch.setattr(arxiv, "BACKOFF", (0, 0))
+    transport = httpx.MockTransport(lambda request: httpx.Response(429))
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            await ArxivSource(client).fetch(SUBJECTS["math"])
+
+
 def test_reddit_listing():
     [doc] = parse_listing({"data": {"children": [{"data": POST}]}})
     assert doc.url == "https://www.reddit.com/r/math/comments/1/x/"

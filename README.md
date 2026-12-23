@@ -29,7 +29,8 @@ db      PostgreSQL + pgvector
 
 - **Ingestion** (`back/app/ingest.py`) runs in the background and refreshes every subject once a day
   (`REFRESH_HOURS`), so a search never waits for Reddit or arXiv. Only new or modified documents are
-  embedded. A source that fails is retried after 15 minutes.
+  embedded. When arXiv throttles the client it backs off, and a
+  source that keeps failing is retried after 15 minutes.
 - **Embeddings** are computed locally on the CPU with `all-MiniLM-L6-v2` (384 dimensions), which is
   included in the image. No API key. The model is trained on English, like the corpus.
 - **Search** (`back/app/search.py`) embeds the query and orders documents by cosine distance over an
