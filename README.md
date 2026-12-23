@@ -1,64 +1,55 @@
-# Overview
-This project is consibed to be a search engine for articles of Reddit and Arxiv platform, the main purpose is  aims to create a search engine for articles from the Reddit and Arxiv platforms. The main purpose of this project is to improve the usage and accessibility of these platforms.
+# Search engine
 
-> Check documentation in: https://jdalfons.github.io/search_engine/moduleIndex.html
+Semantic search over Reddit and arXiv on a single page: pick a subject, type some keywords and get
+the closest articles, similar content for each one, and how your words evolved over the years.
+No accounts, no login.
 
-## Setiting up project
-### credentials
-To get started with the project, you need to follow the steps outlined in the "Usage" section:
+## Run it
 
-Install the required dependencies by running `pip install -r requirements.txt`. This command will install all the necessary Python packages specified in the requirements.txt file.
+You only need Docker:
 
-Configure your own credentials in the ENV vars settings of the project in the `config.py` file. You need to set the following environment variables (to get credentials go to reddit [docs](https://praw.readthedocs.io/en/stable/getting_started/authentication.html)):
-
-- CLIENT_SECRET: This is the client secret for authentication.
-- USER_AGENT: This is the user agent for making API requests.
-- CLIENT_ID: This is the client ID for authentication.
-
-### Running project
-- Run the main script `main.py` to start the project. This script is responsible for executing the web interface of the search engine, this will gives you  functionality and retrieving data using a table to select subject to search and a key word (*two inputs are required*).
-
-![ScreenRecording2024-01-11at01 11 12-ezgif com-video-to-gif-converter](https://github.com/jdalfons/search_engine/assets/25759070/d7659ca9-f062-4bef-8cb6-3851405b6e8b)
-
-You will see the data outputs in the output zone (follow images at the top), inside each article you can see a recomendation of a recommended articles due it's similarity, and a table with the evolution of each keyword sended. These outputs will display the results of the search queries made to the Reddit and Arxiv platforms.
-
-> Note: Jupyter notebook is not currently available check version 2.0
-
----
-
-## Make Docs
-run following command to make documentation
-```
-pydoctor \          
-    --project-name=search-engine \
-    --project-version=3.0.1 \
-    --project-url=https://github.com/jdalfons/search_engine \
-    --html-viewsource-base=https://github.com/jdalfons/search_engine/tree/main \
-    --make-html \
-    --html-output=docs/ \
-    --project-base-dir="." \
-    --docformat=epytext \
-    --intersphinx=https://docs.python.org/3/objects.inv \
-    ./modules ./utils
-
+```bash
+docker compose up --build
 ```
 
-## Common issues
-After configure the application you may have some of the most common failures, here are some possible solutions:
+Then open <http://localhost:3000>. The first start indexes the 1,600 bundled documents, which takes
+under a minute; subjects become searchable as they are indexed.
 
-1. We use nltk exactly the module called stopwords, this module requires special installation, we have implemented a solution to check if the module is installed but does not work in all cases, for this reason we recommend running the following command after the installing the requirements file.
+arXiv needs no credentials. To download new Reddit posts too, create a "script" app at
+<https://www.reddit.com/prefs/apps>, then `cp .env.example .env` and fill it in. Without it, Reddit
+results come from the bundled documents (January 2024).
+
+## How it works
+
 ```
-from nltk.corpus import stopwords
-nltk.download('stopwords')
-from nltk.corpus import stopwords
-```
- 2. In some cases, in Windows environments, the watchdogs library which is a dependency of the flask used by Dash have an error like the following.
-```
-from watchdog.events import EVENT_TYPE_OPENED
-ImportError: cannot import name 'EVENT_TYPE_OPENED' from 'watchdog.events'
-(C:\*********\Python\Python310\lib\site-packages\watchdog\events.py)
+front/  Next.js      the page, rendered on the server
+back/   FastAPI      search API + background ingestion
+db      PostgreSQL + pgvector
 ```
 
-- This issue is caused by the fact that in some cases the library cannot be installed or was not installed correctly for several reasons:
-The default version required for a few libraries on Windows is not supported and you must install version watchdog~=2.3 or watchdog~=3.0.
-- Sometimes Jedi is another reason for this error and it is because the jedi library is used by another library and is installed the latest version (jedi==0.19.1) which is not necessary, use a version instead earlier like jedi==0.19.0.
+- **Ingestion** (`back/app/ingest.py`) runs in the background and refreshes every subject once a day
+  (`REFRESH_HOURS`), so a search never waits for Reddit or arXiv. Only new or modified documents are
+  embedded. A source that fails is retried after 15 minutes.
+- **Embeddings** are computed locally on the CPU with `all-MiniLM-L6-v2` (384 dimensions), which is
+  included in the image. No API key. The model is trained on English, like the corpus.
+- **Search** (`back/app/search.py`) embeds the query and orders documents by cosine distance over an
+  HNSW index. Similar content is the nearest neighbours of each result.
+
+API docs: <http://localhost:8000/docs>. To start from scratch: `docker compose down -v`.
+
+## Development
+
+```bash
+# Database, with an extra one for the tests
+docker run -d --name search-dev -p 5432:5432 -e POSTGRES_USER=search -e POSTGRES_PASSWORD=search \
+  -e POSTGRES_DB=search_test pgvector/pgvector:pg17
+
+# Back: tests use a fake embedder, so they do not need the model
+cd back && pip install -r requirements-dev.txt && ruff check . && pytest
+
+# Front: expects the API on http://localhost:8000 (override with API_URL)
+docker compose up -d back
+cd front && npm install && npm run dev
+```
+
+Subjects are defined in `back/app/models.py`.
